@@ -21,42 +21,49 @@ currently load that exact layout directly.
 - Apple Silicon Mac with a large unified-memory budget.
 - macOS with working Metal.
 - Python 3.11 or newer.
-- `uv` recommended.
+- `uv`.
 - `mlx-lm >= 0.31.3`.
 
 The 75B/A9B NVFP4 checkpoint is about 50 GB on disk. A first useful target is an
 M-series Mac with 128 GB unified memory.
 
-## Install
+Install `uv` first if you do not have it:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+## Quick Start
+
+These commands download the checkpoint, prepare an MLX-LM-compatible directory,
+run a one-token smoke test, and start an OpenAI-compatible local server.
 
 ```bash
 git clone https://github.com/embwl0x/nemotron-puzzle-mac.git
 cd nemotron-puzzle-mac
 uv sync
-```
 
-## Download
+uv run nemotron-puzzle-mac doctor
 
-```bash
 uv run nemotron-puzzle-mac download \
   --output "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4"
-```
 
-If you already downloaded the model, skip this step.
-
-## Prepare
-
-```bash
 uv run nemotron-puzzle-mac prepare \
   --source "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4" \
   --output "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX"
+
+uv run nemotron-puzzle-mac doctor \
+  --model-dir "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4"
+
+uv run mlx_lm.generate \
+  --model "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX" \
+  --prompt "Hello." \
+  --max-tokens 1 \
+  --temp 0 \
+  --trust-remote-code
 ```
 
-By default, `prepare` symlinks the large safetensors files and copies the small
-tokenizer/config files. Use `--copy-weights` only if you need a standalone model
-directory and have enough disk space.
-
-## Serve
+Start the server:
 
 ```bash
 uv run nemotron-puzzle-mac serve \
@@ -65,33 +72,79 @@ uv run nemotron-puzzle-mac serve \
   --port 8080
 ```
 
-You can also call MLX-LM directly:
+## Hugging Face Access
+
+If the download fails with `401`, `403`, or "Repository Not Found", open the
+model page in a browser, accept any required terms, then log in:
 
 ```bash
-uv run mlx_lm.server \
-  --model "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX" \
-  --host 127.0.0.1 \
-  --port 8080 \
-  --trust-remote-code
+uv run hf auth login
 ```
 
-The OpenAI-compatible model id is the prepared model path returned by
-`/v1/models`, for example:
+Then rerun the `download` command.
+
+If you already downloaded the checkpoint, skip `download` and point `prepare`
+at your existing directory.
+
+## What Prepare Creates
+
+`prepare` creates a small MLX-LM-ready model directory:
+
+```text
+$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX/
+```
+
+By default it symlinks the large safetensors files and copies only small
+tokenizer/config files plus `nemotron_h_puzzle_mlx.py`. This avoids duplicating
+the 50 GB checkpoint. Use `--copy-weights` only if you need a standalone model
+directory and have enough disk space.
+
+## Server Usage
+
+Check the server model id:
+
+```bash
+curl http://127.0.0.1:8080/v1/models
+```
+
+MLX-LM reports the model id as the prepared model path. Use that exact path in
+OpenAI-compatible clients. Do not replace it with a short alias unless your
+client layer maps that alias back to the path.
 
 ```json
 "/Users/you/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX"
 ```
 
-## Smoke Test
+Minimal chat request:
 
 ```bash
-uv run mlx_lm.generate \
-  --model "$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX" \
-  --prompt "Hello." \
-  --max-tokens 1 \
-  --temp 0 \
-  --trust-remote-code
+MODEL="$HOME/Models/Nemotron-Labs-3-Puzzle-75B-A9B-NVFP4-MLX"
+
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d "{
+    \"model\": \"$MODEL\",
+    \"messages\": [{\"role\": \"user\", \"content\": \"Say ok.\"}],
+    \"max_tokens\": 1,
+    \"temperature\": 0
+  }"
 ```
+
+## Expected Local Result
+
+On an M5 Max 128 GB MacBook Pro, a one-token `mlx_lm.generate` smoke test
+completed with about 55 GB peak memory. Longer prompts and larger contexts will
+use more memory.
+
+## Troubleshooting
+
+- `Model type nemotron_h_puzzle ...`: expected warning from Transformers when
+  loading through MLX-LM's local custom model hook.
+- `Repository Not Found`: usually Hugging Face auth or missing model access.
+- Server tries to download your `model` name: use the exact prepared model path
+  returned by `/v1/models`.
+- Out of memory or heavy swapping: close other model servers and reduce context.
+- Do not use Ollama for this adapter. This project is the MLX-LM Mac lane.
 
 ## Status
 
