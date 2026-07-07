@@ -30,7 +30,7 @@ M-series Mac with 128 GB unified memory.
 ## Install
 
 ```bash
-git clone https://github.com/YOUR_ORG/nemotron-puzzle-mac.git
+git clone https://github.com/embwl0x/nemotron-puzzle-mac.git
 cd nemotron-puzzle-mac
 uv sync
 ```
